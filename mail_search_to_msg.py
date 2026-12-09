@@ -1,8 +1,8 @@
 """
 mail_search_to_msg.py
 2026-07-28  Jonghyun Park w/ Claude
+updated: 2026-12-09  - Outlook 연결 전 응답 확인 (_outlook_app). 창 없는 OUTLOOK.EXE 가 멈췄으면 그것만 재시작 후 재시도 (클래식, 새 Outlook 공통)
 updated: 2026-11-19  - .msg 본문 맨 위에 보낸/받은 시각 안내 줄 추가 옵션 (ADD_TIME_NOTE) - 웹 미리보기가 시각을 UTC 로만 보여 주는 것 보완
-updated: 2026-10-23  — MAX_PATH 우회: 임시폴더 SaveAs → move + 전체 경로 MAX_FULL_PATH 이내로 제목 자르기
 (이전 버전 이력은 git history / GitHub Releases 참조 - 헤더에는 최근 2개 항목만 남긴다)
 
 STORE_NAMES 에 지정한 메일함(들)에서 키워드 매칭되는 메일을 .msg + 첨부파일로 다운로드.
@@ -146,6 +146,41 @@ TIME_NOTE_STYLE = "font-size:10pt;color:#555;margin:0 0 8px 0"   # 안내 줄(HT
 
 # Outlook이 자동 생성하는 인라인 이미지 이름 패턴 (서명 등)
 _INLINE_IMG_PAT = re.compile(r'^image\d+\.(png|jpg|jpeg|gif|bmp)$', re.IGNORECASE)
+
+
+# ── Outlook 연결 (2026-12-09) ─────────────────────────────────
+# 화면에서 쓰는 새 Outlook(olk.exe)은 COM 을 지원하지 않아, 이 스크립트는 창 없는 클래식
+# OUTLOOK.EXE(-Embedding)를 백그라운드로 띄워 쓴다. 이게 멈추면 Dispatch 가 끝없이 기다리므로
+# 별도 프로세스로 먼저 응답을 확인하고, 시간 안에 답이 없으면 창 없는 OUTLOOK.EXE 만 종료 후 재시도한다.
+# 클래식 Outlook 만 쓰는 PC 에서도 그대로 동작한다 (응답 확인이 바로 통과).
+OUTLOOK_PROBE_TIMEOUT_SEC = 180     # 응답 확인 대기 (다른 스크립트의 긴 검색과 겹쳐도 오판하지 않게 넉넉히)
+OUTLOOK_RESTART_WAIT_SEC = 15       # 종료 후 다시 띄우기 전 대기
+
+
+def _outlook_app():
+    import subprocess, sys as _sys, time as _time, win32com.client as _w
+    exe = _sys.executable
+    if exe.lower().endswith("pythonw.exe"):
+        exe = exe[:-len("pythonw.exe")] + "python.exe"
+    probe = ('import win32com.client as w; '
+             'print(w.Dispatch("Outlook.Application").GetNamespace("MAPI").GetDefaultFolder(6).Name)')
+    for attempt in (1, 2):
+        try:
+            r = subprocess.run([exe, "-c", probe], timeout=OUTLOOK_PROBE_TIMEOUT_SEC,
+                               capture_output=True, creationflags=0x08000000)
+            if r.returncode == 0 and r.stdout.strip():
+                return _w.Dispatch("Outlook.Application")
+            reason = "오류: " + r.stderr.decode("utf-8", "replace").strip()[-200:]
+        except subprocess.TimeoutExpired:
+            reason = f"{OUTLOOK_PROBE_TIMEOUT_SEC}초 응답 없음"
+        print(f"⚠ Outlook 확인 실패 ({attempt}회차, {reason}) → 창 없는 OUTLOOK.EXE 재시작")
+        ps = ("Get-CimInstance Win32_Process -Filter \"Name='OUTLOOK.EXE'\" | "
+              "Where-Object { $_.CommandLine -match '-Embedding' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                       capture_output=True, timeout=60, creationflags=0x08000000)
+        _time.sleep(OUTLOOK_RESTART_WAIT_SEC)
+    raise RuntimeError("Outlook 연결 실패: 창 없는 OUTLOOK.EXE 를 재시작해도 응답 없음")
 
 
 def add_time_note(item) -> bool:
@@ -451,7 +486,7 @@ def main():
     print(f"[저장]   {SAVE_DIR}")
     print()
 
-    outlook = win32com.client.Dispatch("Outlook.Application")
+    outlook = _outlook_app()
     ns = outlook.GetNamespace("MAPI")
 
     stores = find_stores(ns, STORE_NAMES)

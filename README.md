@@ -1,5 +1,5 @@
 # mail_search  
-<sub>2026-11-19  Jonghyun Park w/ Claude</sub>  
+<sub>2026-12-09  Jonghyun Park w/ Claude</sub>  
 
 Outlook 공유 메일함에서 키워드 매칭되는 메일을 `.msg` 로 다운로드하고, 받은 `.msg` 들을 한 개 마크다운 리포트로 요약하는 도구 모음.
 
@@ -62,6 +62,7 @@ pip install -r requirements.txt
 
 `mail_search_to_msg.py` (메일 다운로드):
 - Windows + Outlook 데스크톱 앱 (실행 중 + 본인 프로필에 대상 메일함 등록)
+  - 클래식 Outlook 이 설치돼 있으면 화면에서 새 Outlook 을 써도 된다 (새 Outlook 은 COM 미지원이라 스크립트는 창 없는 클래식 `OUTLOOK.EXE` 를 띄워 쓴다). 연결 전 응답을 확인하고(`OUTLOOK_PROBE_TIMEOUT_SEC`), 멈춰 있으면 창 없는 `OUTLOOK.EXE` 만 재시작해 다시 시도한다 (2026-12-09)
 - Python 3.x
 - `pywin32` 패키지
 
